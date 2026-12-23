@@ -12,7 +12,7 @@ import urllib.request
 import zipfile
 
 import bpy
-from bpy.types import Operator, Panel
+from bpy.types import Operator
 
 from .pvtrm_general import ADDON_ID
 
@@ -26,8 +26,8 @@ ADDON_NAME = os.path.basename(ADDON_DIR)
 ASSET_NAME = "prepare_vehicle_to_radmir_manager.zip"
 ZIP_ROOT = "prepare_vehicle_to_radmir_manager/"     # папка аддона внутри архива релиза
 
-# state: idle, busy, latest, available, installed, error
-_status = {"state": "idle", "text": "", "tag": "", "url": "", "notes": ""}
+# state: idle, busy, latest, installed, error
+_status = {"state": "idle", "text": ""}
 
 
 class UpdateError(Exception):
@@ -80,11 +80,11 @@ def _get(url, accept):
 
 
 def fetch_latest():
-    """(номер релиза, ссылка на архив, описание) последнего релиза"""
+    """(номер релиза, ссылка на архив) последнего релиза"""
     data = json.loads(_get(API_URL % GITHUB_REPO, "application/vnd.github+json"))
     for asset in data.get("assets", ()):
         if asset["name"] == ASSET_NAME:
-            return data["tag_name"], asset["browser_download_url"], data.get("body") or ""
+            return data["tag_name"], asset["browser_download_url"]
     raise UpdateError("В релизе %s нет файла %s" % (data.get("tag_name"), ASSET_NAME))
 
 
@@ -154,29 +154,16 @@ def install_files(files):
 
 # ---------------------------------------------------------------- фоновая работа: Blender не зависает на запросе
 
-def _job_check(install=False):
-    tag, url, notes = fetch_latest()
+def _job_update():
+    """Если на GitHub есть версия новее, сразу ставит её"""
+    tag, url = fetch_latest()
     if not _is_newer(_tag_version(tag), current_version()):
         _status.update(state="latest", text="Установлена последняя версия")
         return
-    _status.update(tag=tag, url=url, notes=notes)
-    if install:
-        _job_install()
-    else:
-        _status.update(state="available", text="Есть версия %s" % tag)
-
-
-def _job_auto():
-    """Проверка при запуске: новая версия ставится сразу"""
-    _job_check(install=True)
-
-
-def _job_install():
-    tag = _status["tag"]
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, ASSET_NAME)
         with open(path, "wb") as f:
-            f.write(_get(_status["url"], "application/octet-stream"))
+            f.write(_get(url, "application/octet-stream"))
         try:
             files = _read_package(path, tag)
         except zipfile.BadZipFile:
@@ -198,7 +185,7 @@ def _redraw():
     """Перерисовывает панель, пока идёт фоновая работа"""
     for win in bpy.context.window_manager.windows:
         for area in win.screen.areas:
-            if area.type in {'VIEW_3D', 'PREFERENCES'}:
+            if area.type == 'PREFERENCES':
                 area.tag_redraw()
     return 0.3 if _status["state"] == "busy" else None
 
@@ -210,41 +197,17 @@ def _start(job, text):
         bpy.app.timers.register(_redraw, first_interval=0.3)
 
 
-class PVTRM_OT_update_check(Operator):
-    bl_idname = "pvtrm.update_check"
-    bl_label = "Check for updates"
-    bl_description = "Проверить на GitHub, вышла ли новая версия аддона"
-
-    @classmethod
-    def poll(cls, context):
-        return _status["state"] not in {"busy", "installed"}
-
-    def execute(self, context):
-        _start(_job_check, "Проверяю...")
-        return {'FINISHED'}
-
-
-class PVTRM_OT_update_install(Operator):
-    bl_idname = "pvtrm.update_install"
-    bl_label = "Install update"
-    bl_description = "Скачать новую версию с GitHub и поставить. Прошлая версия сохраняется, её можно вернуть"
-
-    @classmethod
-    def poll(cls, context):
-        return _status["state"] == "available"
-
-    def invoke(self, context, event):
-        return context.window_manager.invoke_confirm(self, event)
-
-    def execute(self, context):
-        _start(_job_install, "Скачиваю...")
-        return {'FINISHED'}
+def draw_prefs(layout):
+    """Состояние обновления и возврат прошлой версии в настройках аддона"""
+    if _status["text"]:
+        layout.label(text=_status["text"], icon='ERROR' if _status["state"] == "error" else 'INFO')
+    layout.operator("pvtrm.update_rollback", icon='LOOP_BACK')
 
 
 class PVTRM_OT_update_rollback(Operator):
     bl_idname = "pvtrm.update_rollback"
     bl_label = "Restore previous version"
-    bl_description = "Вернуть версию аддона, которая стояла до последнего обновления"
+    bl_description = "Вернуть версию аддона, которая стояла до последнего обновления. Чтобы она не обновилась при следующем запуске, снимите галочку автообновления"
 
     @classmethod
     def poll(cls, context):
@@ -263,36 +226,14 @@ class PVTRM_OT_update_rollback(Operator):
         return {'FINISHED'}
 
 
-class PVTRM_PT_UpdatePanel(Panel):
-    bl_label = "Updates"
-    bl_idname = "PVTRM_PT_UpdatePanel"
-    bl_space_type = 'VIEW_3D'
-    bl_region_type = 'UI'
-    bl_category = 'PVTRM 1.6'
-    bl_options = {'DEFAULT_CLOSED'}
-    bl_order = 100
-
-    def draw(self, context):
-        col = self.layout.column(align=True)
-        col.operator("pvtrm.update_check", icon='FILE_REFRESH')
-        if _status["state"] == "available":
-            col.operator("pvtrm.update_install", icon='IMPORT')
-        if _status["text"]:
-            col.label(text=_status["text"], icon='ERROR' if _status["state"] == "error" else 'INFO')
-        if _status["state"] == "available":
-            for line in _status["notes"].splitlines()[:8]:
-                col.label(text=line)
-        col.operator("pvtrm.update_rollback", icon='LOOP_BACK')
-
-
-classes = (PVTRM_OT_update_check, PVTRM_OT_update_install, PVTRM_OT_update_rollback, PVTRM_PT_UpdatePanel)
+classes = (PVTRM_OT_update_rollback,)
 
 
 def _auto_update():
     """Один раз после запуска Blender, если в настройках стоит галочка"""
     addon = bpy.context.preferences.addons.get(ADDON_ID)
     if addon is not None and addon.preferences.auto_update and _status["state"] == "idle":
-        _start(_job_auto, "Проверяю обновления...")
+        _start(_job_update, "Проверяю обновления...")
 
 
 def register():

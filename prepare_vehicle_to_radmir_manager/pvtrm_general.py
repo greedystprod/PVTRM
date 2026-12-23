@@ -134,6 +134,8 @@ class PMT_Preferences(bpy.types.AddonPreferences):
         box = layout.box()
         box.label(text="Обновления аддона", icon='IMPORT')
         box.prop(self, "auto_update")
+        from . import pvtrm_update
+        pvtrm_update.draw_prefs(box)
 
         box = layout.box()
         box.label(text="Автообновление текстур", icon='FILE_REFRESH')
