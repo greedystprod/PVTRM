@@ -154,19 +154,21 @@ def install_files(files):
 
 # ---------------------------------------------------------------- фоновая работа: Blender не зависает на запросе
 
-def _job_check():
+def _job_check(install=False):
     tag, url, notes = fetch_latest()
-    if _is_newer(_tag_version(tag), current_version()):
-        _status.update(state="available", text="Есть версия %s" % tag, tag=tag, url=url, notes=notes)
-    else:
+    if not _is_newer(_tag_version(tag), current_version()):
         _status.update(state="latest", text="Установлена последняя версия")
+        return
+    _status.update(tag=tag, url=url, notes=notes)
+    if install:
+        _job_install()
+    else:
+        _status.update(state="available", text="Есть версия %s" % tag)
 
 
 def _job_auto():
     """Проверка при запуске: новая версия ставится сразу"""
-    _job_check()
-    if _status["state"] == "available":
-        _job_install()
+    _job_check(install=True)
 
 
 def _job_install():

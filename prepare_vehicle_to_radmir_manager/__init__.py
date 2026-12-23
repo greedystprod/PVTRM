@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Prepare Vehicle To Radmir Manager",
     "author": "Stanislav B.",
-    "version": (1, 6, 1),
+    "version": (1, 6, 2),
     "blender": (4, 0),
     "location": "View3D > Sidebar > PVTRM 1.6",
     "description": "Помощник по подготовке мешей, материалов под конверт в GTA SA",

@@ -28,4 +28,4 @@ jobs:
             exit 0
           fi
           zip -r prepare_vehicle_to_radmir_manager.zip prepare_vehicle_to_radmir_manager -x '*/__pycache__/*'
-          gh release create "$tag" prepare_vehicle_to_radmir_manager.zip --target "$GITHUB_SHA" --title "$tag" --notes "$(git log -1 --pretty=%B)"
+          gh release create "$tag" prepare_vehicle_to_radmir_manager.zip --target "$GITHUB_SHA" --title "$tag" --notes "$(git log -1 --pretty=%B | grep -vE '^(Co-Authored-By|Claude-Session):')"
